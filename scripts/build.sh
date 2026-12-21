@@ -13,8 +13,8 @@ fetch() {
 }
 mode=${1:-all}
 case "$mode" in
-    fetch|all|compile|pack) ;;
-    *) echo 'Usage: build.sh [fetch|all|compile|pack]' >&2; exit 2 ;;
+    fetch|all|rootfs|pack) ;;
+    *) echo 'Usage: build.sh [fetch|all|rootfs|pack]' >&2; exit 2 ;;
 esac
 pack() {
     fetch "$DONOR_URL" work/donor.img.gz "$DONOR_SHA256"
@@ -27,54 +27,39 @@ if [[ $mode == pack ]]; then
     pack
     exit 0
 fi
+version=${IMMORTAL_TAG#v}
+archive="immortalwrt-imagebuilder-$version-armsr-armv8.Linux-x86_64.tar.zst"
+fetch "https://downloads.immortalwrt.org/releases/$version/targets/armsr/armv8/$archive" work/ib.tar.zst "$IMAGEBUILDER_SHA256"
 fetch "https://github.com/MetaCubeX/mihomo/releases/download/$MIHOMO_VER/mihomo-linux-arm64-$MIHOMO_VER.gz" work/mihomo.gz "$MIHOMO_SHA256"
 if [[ $mode == fetch ]]; then
     fetch "$DONOR_URL" work/donor.img.gz "$DONOR_SHA256"
     exit 0
 fi
-[[ $(uname -s) == Linux && $EUID != 0 ]] || { echo 'Run on Linux as a non-root user.'; exit 1; }
+[[ $(uname -sm) == "Linux x86_64" && $EUID != 0 ]] || { echo 'Run on Linux x86_64 as a non-root user.'; exit 1; }
 [[ ! -e out ]] || { echo 'Move the existing out/ before rebuilding.' >&2; exit 1; }
-if [[ ! -d openwrt ]]; then
-    git clone --depth 1 --branch "$IMMORTAL_TAG" https://github.com/immortalwrt/immortalwrt.git openwrt
-fi
-[[ $(git -C openwrt rev-parse HEAD) == "$IMMORTAL_COMMIT" ]]
-python3 scripts/configure.py openwrt "$LAN_IP" "$LAN_GW"
-core=openwrt/files/etc/openclash/core
+ib=$(mktemp -d "$PWD/work/imagebuilder.XXXXXXXX")
+trap 'rm -rf -- "$ib"' EXIT
+python3 scripts/configure.py "$ib" "$LAN_IP" "$LAN_GW"
+tar --zstd -xf work/ib.tar.zst --strip-components=1 -C "$ib"
+grep -Fxq CONFIG_TARGET_ROOTFS_TARGZ=y "$ib/.config"
+core="$ib/files/etc/openclash/core"
 mkdir -p "$core"
 gzip -dc work/mihomo.gz > "$core/clash_meta"
 chmod 755 "$core/clash_meta"
-(
-    cd openwrt
-    ./scripts/feeds update -a
-    # A reused feed must not carry local changes from an earlier build.
-    git -C feeds/luci diff --exit-code HEAD -- applications/luci-app-openclash/root/usr/share/openclash/openclash.sh
-    ./scripts/feeds install -a
-    cp ../config/panther.config .config
-    make defconfig
-    for key in TARGET_armsr_armv8_DEVICE_generic TARGET_ROOTFS_TARGZ PACKAGE_luci-app-openclash \
-        PACKAGE_dnsmasq-full PACKAGE_kmod-tun PACKAGE_kmod-nft-tproxy PACKAGE_kmod-nft-socket; do
-        grep -Fx "CONFIG_$key=y" .config
-    done
-    grep -Fx 'CONFIG_AUTOREMOVE=y' .config
-    df -h . /tmp
-    make download -j"$(nproc)"
-    make -j"$(nproc)" || make -j1 V=s
-)
-bin=openwrt/bin/targets/armsr/armv8
-mkdir out
-cp "$bin"/*.manifest out/manifest.txt
-if grep -E '^(automount|luci-app-(amlogic|attendedsysupgrade|ttyd|frpc|frps|samba4|upnp|ddns|diskman)|luci-theme-material|frpc|frps|ttyd|miniupnpd[^ ]*) ' out/manifest.txt; then
-    echo 'Unexpected package in manifest' >&2
-    exit 1
-fi
-grep '^luci-app-openclash ' out/manifest.txt
-cp openwrt/.config out/config.txt
-cp config/versions.env openwrt/feeds.conf.default LICENSE NOTICE out/
-printf 'LAN_IP=%s\nLAN_GW=%s\n' "$LAN_IP" "$LAN_GW" > out/network.txt
+
+packages=$(paste -sd ' ' config/packages.txt)
+make -C "$ib" image PROFILE=generic PACKAGES="$packages" FILES="$ib/files"
+bin="$ib/bin/targets/armsr/armv8"
 shopt -s nullglob
 roots=("$bin"/*-generic-targz-rootfs.tar.gz)
 if (( ${#roots[@]} == 0 )); then roots=("$bin"/*-armv8-rootfs.tar.gz); fi
-test "${#roots[@]}" = 1
+manifests=("$bin"/*.manifest)
+[[ ${#roots[@]} == 1 && ${#manifests[@]} == 1 ]] || { ls -l "$bin"; exit 1; }
+python3 scripts/verify.py "${manifests[0]}" "${roots[0]}" "$ib/files"
 cp "${roots[0]}" work/rootfs.tar.gz
 (cd work && sha256sum rootfs.tar.gz > rootfs.sha256)
+mkdir out
+cp "${manifests[0]}" out/manifest.txt
+cp config/versions.env config/packages.txt "$ib/repositories" LICENSE NOTICE out/
+printf 'LAN_IP=%s\nLAN_GW=%s\n' "$LAN_IP" "$LAN_GW" > out/network.txt
 if [[ $mode == all ]]; then pack; fi

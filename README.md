@@ -1,10 +1,12 @@
 # Panther X2 · ImmortalWrt + OpenClash
 
-为 RK3566 黑豹 X2 构建单网口 IPv4 旁路由 TF 测试镜像。尚未完成 Linux 全量编译和实机启动验证。保留现有 eMMC 系统，使用可清空的备用 TF 卡。
+为 RK3566 黑豹 X2 构建单网口 IPv4 旁路由 TF 测试镜像。尚未在实机验证 TF 启动。保留现有 eMMC 系统，使用可清空的备用 TF 卡。
 
 ## 构建
 
-在 GitHub 仓库的 Actions 中手动运行 **Build Panther X2 TF image**。默认管理地址为 `192.168.1.250`，网关为 `192.168.1.1`，与玩客云一致。**接入同一局域网前，请先断开占用该地址的玩客云，或为其中一台另选空闲地址。**若要接入主路由为 `192.168.31.1` 的网络，请先确认未占用且在 DHCP 池外的管理地址，再同时修改两个输入。仅支持同一 /24 的不同主机地址。编译和打包使用独立运行器。下载 `panther-x2-tf`，不要将保留 7 天的中间产物 `rootfs-intermediate` 写入 TF 卡。若仅打包失败，可在保留期内重跑失败的任务。
+在 GitHub Actions 中运行 **Build Panther X2 TF image**。默认管理地址为 `192.168.1.250`，网关为 `192.168.1.1`。两者须在同一 /24 网段。**若玩客云已占用该地址，请为黑豹另选 DHCP 地址池外的空闲地址。**
+
+下载 `panther-x2-tf`。中间产物 `rootfs-intermediate` 仅用于重试打包，保留 7 天，不能直接写卡。
 
 也可在 Ubuntu 24.04 x86_64 的独立工作目录内以普通用户执行以下命令。依赖安装步骤会调用 sudo。
 
@@ -20,20 +22,18 @@ LAN_IP=192.168.1.250 LAN_GW=192.168.1.1 bash scripts/build.sh
 
 1. 用 balenaEtcher 将校验通过的定制镜像写入备用卡。核对容量，避免选错磁盘。关机插卡，网线直连 Mac，暂时与家庭网络隔离。
 2. 按默认配置将 Mac 有线网口设为 192.168.1.11/24，网关留空。访问 [LuCI](http://192.168.1.250)。先核实主机名 Panther-X2、ImmortalWrt 25.12.2、内核 6.18.68-ophub 和 OpenClash 菜单。现有 eMMC 系统的管理地址仍为 192.168.1.3。
-3. 新镜像沿用上游首次登录方式，未预设 root 密码。隔离直连时立即设置强密码。按下方命令确认根分区在 SD 卡上，检查 DHCPv4、DHCPv6、RA 已关闭，再接入主路由。
-4. 在 OpenClash 添加并更新订阅，选中要使用的配置，手动启用 OpenClash 并确认核心已启动。用单台客户端将 IPv4 网关和 DNS 改为黑豹地址，分别验证直连、分流、DNS、UDP 和重启恢复。主路由的 IPv6 通告仍可能让客户端绕过 IPv4 旁路由。
+3. 新镜像未预设 root 密码，首次直连时请立即设置强密码。按下方命令确认根分区在 SD 卡上，检查 DHCPv4、DHCPv6、RA 已关闭，再接入主路由。
+4. 先将一台客户端的 **IPv4 网关和 DNS** 都设为黑豹的管理地址，验证直连、分流、DNS、UDP 和重启恢复。主路由的 IPv6 通告仍可能让客户端绕过 IPv4 旁路由。
 5. 回退时恢复客户端网关和 DNS，关机拔卡再启动。若插卡仍进旧系统，先检查引导日志，切勿擦除 eMMC。
 
 ## 构建内容与限制
 
-- [配置](config/panther.config)基于官方 ImmortalWrt 25.12.2 armsr/armv8 源码，预选中文 LuCI、Bootstrap、dnsmasq-full、OpenClash 和 ARM64 mihomo v1.19.35。构建时检查清单，拒绝晶晨宝盒、FRP、Samba4、DDNS、ttyd、UPnP 等额外应用。
+- 官方 ImmortalWrt 25.12.2 ImageBuilder（armsr/armv8）按[软件包清单](config/packages.txt)组装根文件系统，包含中文 LuCI、Bootstrap、dnsmasq-full、OpenClash 和 ARM64 mihomo v1.19.35。构建时检查清单，拒绝晶晨宝盒、FRP、Samba4、DDNS、ttyd、UPnP 等额外应用。
 - [打包脚本](scripts/pack.sh)从[校验过的 ophub 镜像](config/versions.env)取引导区、完整启动分区与匹配的内核模块。原根分区被全新 Btrfs 替换，并同步启动配置中的根分区 UUID。保留约 1.5 GiB 根分区，剩余卡容量不会自动扩容。第一版仅支持有线网络场景。
-- 包清单反映源码编译结果。运行内核来自 ophub，APK 中的通用内核包记录与实际模块不同。不要安装通用源的 kmod 或执行整机包升级。限制通用 sysupgrade 刷写，保留备份和还原入口。升级请另写测试卡。
-- 沿用玩客云项目的 Redir-Host、国内直连和规则数据更新设置。启用 LAN 伪装，关闭流量分载和 FullCone。按现机基线给 CPU 1、2 分配 RPS，动态查找 eth0 IRQ 后绑定 CPU 3。尚无性能对比数据。
+- 实际安装的软件包版本见 `out/manifest.txt`。运行内核来自 ophub，APK 中的通用内核包记录与实际模块不同。不要安装通用源的 kmod 或执行整机包升级。限制通用 sysupgrade 刷写，保留备份和还原入口。升级请另写测试卡。
+- 默认使用 Redir-Host，国内 IP 直连，规则数据自动更新。启用 LAN 伪装，关闭流量分载和 FullCone。按现机基线给 CPU 1、2 分配 RPS，动态查找 eth0 IRQ 后绑定 CPU 3。尚无性能对比数据。
 
 ## 确认启动介质和网卡
-
-在盒子 Linux 终端运行。部分精简系统缺少 lsblk 或 ethtool。
 
 ```sh
 tr '\000' '\n' < /proc/device-tree/model
@@ -51,7 +51,7 @@ grep -Ei 'gmac|eth|stmmac' /proc/interrupts
 
 ## 实机记录（2026-12-21）
 
-通过 Mac 直连 SSH 读取。管理地址为 192.168.1.3/24，网关为 192.168.1.1，LAN DHCPv4 的 ignore 为 1。接入其他网络前先改默认密码并核对网段。
+现有 eMMC 系统的管理地址为 `192.168.1.3/24`，网关为 `192.168.1.1`，LAN DHCPv4 已关闭。
 
 - 设备树报告 Panther X2、rockchip,rk3566。ophub 记录的设备树文件为 rk3566-panther-x2.dtb。
 - 当前系统为 OpenWrt SNAPSHOT R2026.11.30，源分支 openwrt/openwrt main，ophub 打包日期 2026-12-01。内核 6.18.66-ophub，aarch64。
