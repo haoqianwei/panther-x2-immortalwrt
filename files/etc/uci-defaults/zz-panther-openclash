@@ -1,0 +1,30 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Pre-tune OpenClash defaults for Panther X2 (left disabled until a subscription/config is added).
+[ -f /etc/config/openclash ] || exit 0
+
+uci -q batch <<'EOF' || exit 1
+set openclash.config.en_mode='redir-host'
+set openclash.config.operation_mode='redir-host'
+set openclash.config.enable_redirect_dns='2'
+set openclash.config.disable_quic_go_gso='1'
+set openclash.config.skip_proxy_address='1'
+set openclash.config.china_ip_route='1'
+set openclash.config.geodata_loader='standard'
+set openclash.config.enable_meta_sniffer='1'
+set openclash.config.enable_meta_sniffer_pure_ip='1'
+set openclash.config.geo_auto_update='1'
+set openclash.config.geo_update_week_time='1'
+set openclash.config.geo_update_day_time='3'
+set openclash.config.geoip_auto_update='1'
+set openclash.config.geoip_update_week_time='1'
+set openclash.config.geoip_update_day_time='3'
+set openclash.config.geosite_auto_update='1'
+set openclash.config.geosite_update_week_time='1'
+set openclash.config.geosite_update_day_time='3'
+set openclash.config.chnr_auto_update='1'
+set openclash.config.chnr_update_week_time='1'
+set openclash.config.chnr_update_day_time='4'
+commit openclash
+EOF
+exit 0

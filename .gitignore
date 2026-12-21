@@ -1,0 +1,5 @@
+/work/
+/out/
+/openwrt/
+__pycache__/
+.DS_Store

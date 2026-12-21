@@ -1,0 +1,36 @@
+name: Build Panther X2 TF image
+on:
+  workflow_dispatch:
+    inputs:
+      lan_ip:
+        description: LAN IPv4 address
+        default: 192.168.1.250
+        required: true
+        type: string
+      gateway:
+        description: Main router IPv4 address
+        default: 192.168.1.1
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests -v
+      - run: bash scripts/dependencies.sh
+      - name: Compile and assemble TF image
+        env:
+          LAN_IP: ${{ inputs.lan_ip }}
+          LAN_GW: ${{ inputs.gateway }}
+        run: bash scripts/build.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: panther-x2-tf
+          path: out/
+          if-no-files-found: error

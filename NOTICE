@@ -1,0 +1,10 @@
+Panther X2 定制固件构建脚本采用 GPL-2.0-only，见 LICENSE。
+网络初始化、OpenClash 补丁、调优及部分构建脚本改编自
+https://github.com/haoqianwei/onecloud-immortalwrt-emmc 。
+上游独立组件保留各自许可。构建版本和校验值见 config/versions.env。
+https://github.com/immortalwrt/immortalwrt
+https://github.com/immortalwrt/luci
+https://github.com/vernesong/OpenClash
+https://github.com/MetaCubeX/mihomo
+https://github.com/ophub/amlogic-s9xxx-openwrt
+本项目从 ophub 的镜像复用引导区、启动分区和内核模块。公开分发镜像前需核实各组件的再分发条件及对应源码提供义务。
