@@ -12,7 +12,6 @@ if [ -n "$dev_sec" ]; then
     uci delete "network.$dev_sec" || exit 1
 fi
 uci set "network.globals.packet_steering=1" || exit 1
-uci set "network.globals.steering_flows=4096" || exit 1
 
 uci set "network.lan.device=eth0" || exit 1
 uci set "network.lan.ipaddr=__LAN_IP__" || exit 1
