@@ -42,6 +42,8 @@ trap 'rm -rf -- "$ib"' EXIT
 python3 scripts/configure.py "$ib" "$LAN_IP" "$LAN_GW"
 tar --zstd -xf work/ib.tar.zst --strip-components=1 -C "$ib"
 grep -Fxq CONFIG_TARGET_ROOTFS_TARGZ=y "$ib/.config"
+# Only the tar rootfs is consumed by the RK3566 packer.
+sed -i -E '/^CONFIG_(TARGET_ROOTFS_(EXT4FS|SQUASHFS|CPIOGZ|INITRAMFS)|QCOW2_IMAGES|VMDK_IMAGES)=y$/d' "$ib/.config"
 core="$ib/files/etc/openclash/core"
 mkdir -p "$core"
 gzip -dc work/mihomo.gz > "$core/clash_meta"
