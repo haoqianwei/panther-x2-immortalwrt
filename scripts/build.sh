@@ -11,9 +11,27 @@ fetch() {
     fi
     echo "$3  $2" | shasum -a 256 -c -
 }
-fetch "$DONOR_URL" work/donor.img.gz "$DONOR_SHA256"
+mode=${1:-all}
+case "$mode" in
+    fetch|all|compile|pack) ;;
+    *) echo 'Usage: build.sh [fetch|all|compile|pack]' >&2; exit 2 ;;
+esac
+pack() {
+    fetch "$DONOR_URL" work/donor.img.gz "$DONOR_SHA256"
+    (cd work && sha256sum -c rootfs.sha256)
+    fakeroot bash scripts/pack.sh work/rootfs.tar.gz "$(cat /proc/sys/kernel/random/uuid)"
+    (cd out && sha256sum ./*.img.gz > sha256sums.txt && sha256sum -c sha256sums.txt)
+}
+if [[ $mode == pack ]]; then
+    test -s out/manifest.txt
+    pack
+    exit 0
+fi
 fetch "https://github.com/MetaCubeX/mihomo/releases/download/$MIHOMO_VER/mihomo-linux-arm64-$MIHOMO_VER.gz" work/mihomo.gz "$MIHOMO_SHA256"
-if [[ ${1:-} == fetch ]]; then exit 0; fi
+if [[ $mode == fetch ]]; then
+    fetch "$DONOR_URL" work/donor.img.gz "$DONOR_SHA256"
+    exit 0
+fi
 [[ $(uname -s) == Linux && $EUID != 0 ]] || { echo 'Run on Linux as a non-root user.'; exit 1; }
 [[ ! -e out ]] || { echo 'Move the existing out/ before rebuilding.' >&2; exit 1; }
 if [[ ! -d openwrt ]]; then
@@ -37,6 +55,8 @@ chmod 755 "$core/clash_meta"
         PACKAGE_dnsmasq-full PACKAGE_kmod-tun PACKAGE_kmod-nft-tproxy PACKAGE_kmod-nft-socket; do
         grep -Fx "CONFIG_$key=y" .config
     done
+    grep -Fx 'CONFIG_AUTOREMOVE=y' .config
+    df -h . /tmp
     make download -j"$(nproc)"
     make -j"$(nproc)" || make -j1 V=s
 )
@@ -55,5 +75,6 @@ shopt -s nullglob
 roots=("$bin"/*-generic-targz-rootfs.tar.gz)
 if (( ${#roots[@]} == 0 )); then roots=("$bin"/*-armv8-rootfs.tar.gz); fi
 test "${#roots[@]}" = 1
-fakeroot bash scripts/pack.sh "${roots[0]}" "$(cat /proc/sys/kernel/random/uuid)"
-(cd out && sha256sum ./*.img.gz > sha256sums.txt && sha256sum -c sha256sums.txt)
+cp "${roots[0]}" work/rootfs.tar.gz
+(cd work && sha256sum rootfs.tar.gz > rootfs.sha256)
+if [[ $mode == all ]]; then pack; fi

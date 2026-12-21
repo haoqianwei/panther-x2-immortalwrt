@@ -15,7 +15,7 @@ on:
 permissions:
   contents: read
 jobs:
-  firmware:
+  compile:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
@@ -23,12 +23,47 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s tests -v
+      - name: Reclaim unused SDK space on the temporary GitHub runner
+        if: runner.environment == 'github-hosted'
+        run: |
+          df -h . /tmp
+          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h . /tmp
       - run: bash scripts/dependencies.sh
-      - name: Compile and assemble TF image
+      - name: Compile ImmortalWrt root filesystem
         env:
           LAN_IP: ${{ inputs.lan_ip }}
           LAN_GW: ${{ inputs.gateway }}
-        run: bash scripts/build.sh
+        run: bash scripts/build.sh compile
+      - name: Report disk usage
+        if: always()
+        run: |
+          df -h . /tmp
+          df -i . /tmp
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rootfs-intermediate
+          path: |
+            work/rootfs.tar.gz
+            work/rootfs.sha256
+            out/
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: error
+  firmware:
+    needs: compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: rootfs-intermediate
+      - run: sudo apt-get update && sudo apt-get install -y btrfs-progs fakeroot libdigest-sha-perl
+      - name: Assemble and check TF image
+        run: bash scripts/build.sh pack
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: panther-x2-tf
