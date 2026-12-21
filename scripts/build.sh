@@ -46,8 +46,8 @@ chmod 755 "$core/clash_meta"
 (
     cd openwrt
     ./scripts/feeds update -a
-    patch="$OLDPWD/patches/luci/001-start-first-subscription.patch"
-    git -C feeds/luci apply --reverse --check "$patch" 2>/dev/null || git -C feeds/luci apply "$patch"
+    # A reused feed must not carry local changes from an earlier build.
+    git -C feeds/luci diff --exit-code HEAD -- applications/luci-app-openclash/root/usr/share/openclash/openclash.sh
     ./scripts/feeds install -a
     cp ../config/panther.config .config
     make defconfig

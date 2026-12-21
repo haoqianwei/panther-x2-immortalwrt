@@ -21,7 +21,7 @@ LAN_IP=192.168.1.250 LAN_GW=192.168.1.1 bash scripts/build.sh
 1. 用 balenaEtcher 将校验通过的定制镜像写入备用卡。核对容量，避免选错磁盘。关机插卡，网线直连 Mac，暂时与家庭网络隔离。
 2. 按默认配置将 Mac 有线网口设为 192.168.1.11/24，网关留空。访问 [LuCI](http://192.168.1.250)。先核实主机名 Panther-X2、ImmortalWrt 25.12.2、内核 6.18.68-ophub 和 OpenClash 菜单。现有 eMMC 系统的管理地址仍为 192.168.1.3。
 3. 新镜像沿用上游首次登录方式，未预设 root 密码。隔离直连时立即设置强密码。按下方命令确认根分区在 SD 卡上，检查 DHCPv4、DHCPv6、RA 已关闭，再接入主路由。
-4. 在 OpenClash 更新订阅，确认首次成功下载后核心启动。用单台客户端将 IPv4 网关和 DNS 改为黑豹地址，分别验证直连、分流、DNS、UDP 和重启恢复。主路由的 IPv6 通告仍可能让客户端绕过 IPv4 旁路由。
+4. 在 OpenClash 添加并更新订阅，选中要使用的配置，手动启用 OpenClash 并确认核心已启动。用单台客户端将 IPv4 网关和 DNS 改为黑豹地址，分别验证直连、分流、DNS、UDP 和重启恢复。主路由的 IPv6 通告仍可能让客户端绕过 IPv4 旁路由。
 5. 回退时恢复客户端网关和 DNS，关机拔卡再启动。若插卡仍进旧系统，先检查引导日志，切勿擦除 eMMC。
 
 ## 构建内容与限制
@@ -29,7 +29,7 @@ LAN_IP=192.168.1.250 LAN_GW=192.168.1.1 bash scripts/build.sh
 - [配置](config/panther.config)基于官方 ImmortalWrt 25.12.2 armsr/armv8 源码，预选中文 LuCI、Bootstrap、dnsmasq-full、OpenClash 和 ARM64 mihomo v1.19.35。构建时检查清单，拒绝晶晨宝盒、FRP、Samba4、DDNS、ttyd、UPnP 等额外应用。
 - [打包脚本](scripts/pack.sh)从[校验过的 ophub 镜像](config/versions.env)取引导区、完整启动分区与匹配的内核模块。原根分区被全新 Btrfs 替换，并同步启动配置中的根分区 UUID。保留约 1.5 GiB 根分区，剩余卡容量不会自动扩容。第一版仅支持有线网络场景。
 - 包清单反映源码编译结果。运行内核来自 ophub，APK 中的通用内核包记录与实际模块不同。不要安装通用源的 kmod 或执行整机包升级。限制通用 sysupgrade 刷写，保留备份和还原入口。升级请另写测试卡。
-- 沿用玩客云项目的 Redir-Host、国内直连、规则数据更新和首份订阅启动补丁。启用 LAN 伪装，关闭流量分载和 FullCone。按现机基线给 CPU 1、2 分配 RPS，动态查找 eth0 IRQ 后绑定 CPU 3。尚无性能对比数据。
+- 沿用玩客云项目的 Redir-Host、国内直连和规则数据更新设置。启用 LAN 伪装，关闭流量分载和 FullCone。按现机基线给 CPU 1、2 分配 RPS，动态查找 eth0 IRQ 后绑定 CPU 3。尚无性能对比数据。
 
 ## 确认启动介质和网卡
 

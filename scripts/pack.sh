@@ -29,7 +29,7 @@ done
 test -x etc/openclash/core/clash_meta
 test -s etc/uci-defaults/zz-panther-init
 grep -Fi immortalwrt etc/openwrt_release
-grep -F 'uci -q set openclash.config.enable=1' usr/share/openclash/openclash.sh
+test -s usr/share/openclash/openclash.sh
 # Keep the hardware module set fixed. Generic armsr sysupgrade images lack this boot chain.
 mv sbin/sysupgrade sbin/sysupgrade-stock
 cat > sbin/sysupgrade <<'EOF'
