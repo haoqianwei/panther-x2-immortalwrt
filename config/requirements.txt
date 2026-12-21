@@ -1,0 +1,4 @@
+dissect.btrfs==1.8
+dissect.cstruct==4.6
+dissect.util==3.22
+zstandard==0.25.0

@@ -19,6 +19,8 @@ esac
 pack() {
     fetch "$DONOR_URL" work/donor.img.gz "$DONOR_SHA256"
     (cd work && sha256sum -c rootfs.sha256)
+    python3 -m venv work/module-reader
+    work/module-reader/bin/pip install --disable-pip-version-check -r config/requirements.txt
     fakeroot bash scripts/pack.sh work/rootfs.tar.gz "$(cat /proc/sys/kernel/random/uuid)"
     (cd out && sha256sum ./*.img.gz > sha256sums.txt && sha256sum -c sha256sums.txt)
 }

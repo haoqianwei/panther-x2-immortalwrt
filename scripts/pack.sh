@@ -8,19 +8,15 @@ echo "$DONOR_SHA256  work/donor.img.gz" | sha256sum -c -
 stage=$(mktemp -d "$PWD/work/pack.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 root=$stage/root
-mkdir "$root" "$stage/donor"
+mkdir "$root"
 gzip -dc work/donor.img.gz > "$stage/base.img"
-python3 scripts/image.py "$stage/base.img"
-dd if="$stage/base.img" of="$stage/old.btrfs" bs=1M skip=400 count=1535 status=none
-# Extract only the kernel module tree, including ophub's flat .ko symlinks.
-btrfs restore -S --path-regex '^/(|usr(|/lib(|/modules(|/.*)))|lib(|/modules(|/.*)))$' \
-    "$stage/old.btrfs" "$stage/donor"
-modules=$(find "$stage/donor" -type d -path "*/lib/modules/$KERNEL" -print -quit)
-test -n "$modules"
 tar --numeric-owner -xzf "$1" -C "$root"
 test -d "$root/lib/modules"
 rm -rf -- "$root"/lib/modules/*
-cp -a "$modules" "$root/lib/modules/"
+modules="$root/lib/modules/$KERNEL"
+mkdir "$modules"
+work/module-reader/bin/python scripts/modules.py "$stage/base.img" "$KERNEL" | tar -xf - -C "$modules"
+test -z "$(find "$modules" -xtype l -print -quit)"
 cd "$root"
 mkdir -p boot run
 for mod in tun nft_tproxy nft_socket tcp_bbr nf_tables nf_tproxy_ipv4 nf_tproxy_ipv6; do
