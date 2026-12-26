@@ -7,6 +7,8 @@ import uuid
 from pathlib import Path
 
 SECTOR = 512
+BOOT = 32768 * SECTOR
+BOOT_END = 817152 * SECTOR
 ROOT = 819200 * SECTOR
 END = 3962880 * SECTOR
 SIZE = 3964928 * SECTOR
@@ -19,7 +21,8 @@ def inspect(path):
     with path.open('rb') as src, mmap.mmap(src.fileno(), 0, access=mmap.ACCESS_READ) as data:
         if data[512:520] != b'EFI PART' or data[-512:-504] != b'EFI PART':
             raise ValueError('missing GPT')
-        for i, extent in enumerate([(32768, 817151), (819200, 3962879)]):
+        for i, (start, end) in enumerate(((BOOT, BOOT_END), (ROOT, END))):
+            extent = (start // SECTOR, end // SECTOR - 1)
             if struct.unpack_from('<QQ', data, 1024 + 128*i + 32) != extent:
                 raise ValueError('unexpected partition layout')
         sb = ROOT + 65536
@@ -27,8 +30,8 @@ def inspect(path):
             raise ValueError('not a Btrfs root')
         fsid = uuid.UUID(bytes=data[sb+32:sb+48])
         line = ENV + str(fsid).encode() + b'\nrootfstype=btrfs\n'
-        start = data.find(line, 32768*512, ROOT)
-        if start < 0 or data.find(line, start+1, ROOT) >= 0:
+        start = data.find(line, BOOT, BOOT_END)
+        if start < 0 or data.find(line, start+1, BOOT_END) >= 0:
             raise ValueError('missing or ambiguous Panther boot configuration')
         return fsid, start + len(ENV)
 

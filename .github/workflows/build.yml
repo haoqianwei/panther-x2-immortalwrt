@@ -1,4 +1,5 @@
 name: Build Panther X2 TF image
+
 on:
   workflow_dispatch:
     inputs:
@@ -12,49 +13,55 @@ on:
         default: 192.168.1.1
         required: true
         type: string
+
 permissions:
   contents: read
+
 jobs:
   rootfs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s tests -v
-      - run: bash scripts/dependencies.sh
+      - run: bash scripts/dependencies.sh rootfs
       - name: Assemble ImmortalWrt root filesystem with ImageBuilder
         env:
           LAN_IP: ${{ inputs.lan_ip }}
           LAN_GW: ${{ inputs.gateway }}
+          REVISION: r${{ github.run_number }}.${{ github.run_attempt }}
         run: bash scripts/build.sh rootfs
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rootfs-intermediate
           path: |
             work/rootfs.tar.gz
             work/rootfs.sha256
             out/
+          compression-level: 0
           retention-days: 7
           overwrite: true
           if-no-files-found: error
+
   firmware:
     needs: rootfs
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: rootfs-intermediate
-      - run: sudo apt-get update && sudo apt-get install -y python3-venv btrfs-progs fakeroot libdigest-sha-perl
+      - run: bash scripts/dependencies.sh pack
       - name: Assemble and check TF image
         run: bash scripts/build.sh pack
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: panther-x2-tf
           path: out/
+          compression-level: 0
           if-no-files-found: error

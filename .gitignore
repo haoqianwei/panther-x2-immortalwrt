@@ -1,5 +1,8 @@
 /work/
 /out/
 /openwrt/
+*.img
+*.img.gz
+*.img.xz
 __pycache__/
 .DS_Store

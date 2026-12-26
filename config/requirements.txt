@@ -1,4 +1,12 @@
-dissect.btrfs==1.8
-dissect.cstruct==4.6
-dissect.util==3.22
-zstandard==0.25.0
+dissect.btrfs==1.8 \
+    --hash=sha256:990c2b2f2d9ee80cb6c2fbb8ecfacf82b35da79aa4db11471006a3515c3b7150 \
+    --hash=sha256:ae0f11d258646dc202a90fc264138f6cafc538d81c268150f035fe5a96567553
+dissect.cstruct==4.6 \
+    --hash=sha256:3efab69278b7f01070b07d415d2b37d2d66f317f97df93c774c53370232761e5 \
+    --hash=sha256:65a8384192ec51bf0bf93ae3f5a4f2e00f12d5e77a54f3982e4ab9f7e1119b5d
+dissect.util==3.22 \
+    --hash=sha256:85dcd4fa2f5c39dbacf46fa63120b00f1c8ff904f98629385d1dc374b79cee31 \
+    --hash=sha256:be6271781a587333ec621f7cd7aff20ee5f21f59de756683aa4e82d8fc5f5b9b
+zstandard==0.25.0 \
+    --hash=sha256:5a56ba0db2d244117ed744dfa8f6f5b366e14148e00de44723413b2f3938a902 \
+    --hash=sha256:7713e1179d162cf5c7906da876ec2ccb9c3a9dcbdffef0cc7f70c3667a205f0b
