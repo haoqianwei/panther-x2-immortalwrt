@@ -1,0 +1,44 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+set -euo pipefail
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+[[ $(id -u) == 0 ]] || die "Run as root."
+[[ $(cat /tmp/sysinfo/board_name) == panther,x2 ]] || die "Unsupported board."
+dev=$(awk '$5 == "/" && / - ext4 / {print $3}' /proc/self/mountinfo)
+[[ $dev =~ ^[0-9]+:[0-9]+$ ]] || die "Expected one ext4 root."
+path=$(readlink -f "/sys/dev/block/$dev") || die "Unknown root device."
+root=${path##*/}
+[[ $root == mmcblk[01]p2 ]] || die "Unexpected root partition: $root"
+disk=/dev/${root%p2}
+sys=/sys/class/block/${root%p2}
+[[ -b ${disk}p1 && -b ${disk}p2 && $(cat "${sys}p2/dev") == "$dev" ]] || die "Device mismatch."
+[[ $(blkid -p -s PTTYPE -o value "$disk") == gpt ]] || die "Expected GPT."
+start=$(cat "${sys}p2/start")
+[[ $(cat "${sys}p1/start") == 32768 && $(cat "${sys}p1/size") == 131072 &&
+   $start == 163840 ]] || die "Unexpected Panther X2 partition layout."
+for entry in "$sys"/*/partition; do
+    case "$(cat "$entry")" in 1|2) ;; *) die "Extra partition or unreadable layout: $entry" ;; esac
+done
+
+command -v resize2fs >/dev/null || die "Missing resize2fs."
+before=$(df -Pk / | awk 'END {print $2}')
+total=$(cat "$sys/size")
+size=$(cat "${sys}p2/size")
+free=$((total - start - size))
+(( free >= 0 )) || die "Invalid partition geometry."
+echo "Root ${disk}p2, filesystem ${before} KiB, free tail $free sectors."
+if (( free > 32768 )); then
+    parted -f -s "$disk" resizepart 2 100% || die "Partition resize failed. Check the partition table before retrying."
+    if command -v partx >/dev/null; then
+        partx -u --nr 2 "$disk" || echo "Kernel partition refresh failed." >&2
+    fi
+    size=$(cat "${sys}p2/size")
+    (( total - start - size <= 32768 )) || die "Partition size not updated. Reboot and rerun expand-rootfs."
+else
+    echo "No partition growth needed. Checking filesystem size."
+fi
+resize2fs "${disk}p2" || die "ext4 resize failed."
+after=$(df -Pk / | awk 'END {print $2}')
+(( after >= before && after * 2 >= size * 9 / 10 )) || die "Unexpected filesystem size after resize."
+echo "Root filesystem: $before -> $after KiB"

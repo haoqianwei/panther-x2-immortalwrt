@@ -1,67 +1,86 @@
-name: Build Panther X2 TF image
+name: Build Panther X2 ImmortalWrt Firmware
 
 on:
   workflow_dispatch:
     inputs:
       lan_ip:
-        description: LAN IPv4 address
-        default: 192.168.1.250
+        description: "LAN management IP address"
         required: true
+        default: "192.168.1.250"
         type: string
-      gateway:
-        description: Main router IPv4 address
-        default: 192.168.1.1
+      lan_gw:
+        description: "Main router IP address (gateway)"
         required: true
+        default: "192.168.1.1"
         type: string
 
 permissions:
   contents: read
 
 jobs:
-  rootfs:
+  build:
+    name: Build Firmware Image
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
+    outputs:
+      tag: ${{ steps.firmware.outputs.tag }}
+    env:
+      LAN_IP: ${{ inputs.lan_ip }}
+      LAN_GW: ${{ inputs.lan_gw }}
+      REVISION: r${{ github.run_number }}.${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: bash scripts/dependencies.sh
       - run: python3 -m unittest discover -s tests -v
-      - run: bash scripts/dependencies.sh rootfs
-      - name: Assemble ImmortalWrt root filesystem with ImageBuilder
-        env:
-          LAN_IP: ${{ inputs.lan_ip }}
-          LAN_GW: ${{ inputs.gateway }}
-          REVISION: r${{ github.run_number }}.${{ github.run_attempt }}
-        run: bash scripts/build.sh rootfs
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Assemble and verify firmware with ImageBuilder
+        id: firmware
+        run: bash scripts/build.sh
+      - name: Upload installation image, upgrade package and build metadata
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rootfs-intermediate
-          path: |
-            work/rootfs.tar.gz
-            work/rootfs.sha256
-            out/
-          compression-level: 0
-          retention-days: 7
-          overwrite: true
-          if-no-files-found: error
-
-  firmware:
-    needs: rootfs
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: rootfs-intermediate
-      - run: bash scripts/dependencies.sh pack
-      - name: Assemble and check TF image
-        run: bash scripts/build.sh pack
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: panther-x2-tf
+          name: firmware
           path: out/
           compression-level: 0
           if-no-files-found: error
+
+  release:
+    name: Publish Firmware Release
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download firmware artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: firmware
+          path: out
+      - name: Verify checksums and publish firmware
+        working-directory: out
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          emmc="panther-x2-$TAG-ext4-emmc.img"
+          upgrade="panther-x2-$TAG-ext4-sysupgrade.tar"
+          sha256sum "$emmc" "$upgrade" | diff -u sha256sums.txt -
+
+          repo="$GITHUB_SERVER_URL/$GH_REPO"
+          src="$repo/blob/$GITHUB_SHA"
+          jq -er --arg src "$src" --arg run "$repo/actions/runs/$GITHUB_RUN_ID" --arg emmc "$emmc" --arg upgrade "$upgrade" '
+            "黑豹 Panther X2 (RK3566) · ImmortalWrt \(.tag) · Linux \(.kernel) · OpenClash \(.openclash)",
+            "",
+            "- 预装 mihomo \(.mihomo)（ARM64）。下载后请用 `sha256sums.txt` [校验文件](\($src)/docs/flashing.md#校验下载)。",
+            "- 首装用 `\($emmc)`，整盘写入会覆盖引导、分区表和数据。建议先[写入备用 TF 卡](\($src)/docs/flashing.md#tf-卡写入)。初始根分区为 \(.rootfs_mib) MiB，可手动[扩容](\($src)/docs/flashing.md#扩容)。",
+            "- [在线升级](\($src)/docs/flashing.md#在线升级)仅限支持此格式的 Panther X2 系统。请在 LuCI 上传完整的 `\($upgrade)`，保留 GPT、引导程序和分区大小。如预检提示启动分区已挂载，请先手动卸载该分区。",
+            "- 管理地址 [\(.lan_ip)](http://\(.lan_ip))，网关 `\(.gateway)`。首次请用网线直连，以 `root` / `password` 登录后立即修改密码。",
+            "",
+            "[构建记录](\($run)) · [源码版本](\($src)/config/versions.env) · [项目许可 GPL-2.0-only](\($src)/LICENSE) · [上游来源与许可声明](\($src)/NOTICE)"
+          ' build-info.json > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" "$emmc" "$upgrade" sha256sums.txt --target "$GITHUB_SHA" \
+            --title "Panther X2 $TAG" --notes-file "$RUNNER_TEMP/notes.md"

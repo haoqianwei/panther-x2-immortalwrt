@@ -20,7 +20,7 @@ jobs:
           "$RUNNER_TEMP/actionlint"
       - name: Check shell scripts
         run: |
-          shellcheck -e SC1091 scripts/*.sh
+          shellcheck -e SC1091 scripts/*.sh files/usr/sbin/*
           shellcheck -s dash -e SC1091 files/etc/uci-defaults/* files/etc/openclash/custom/*.sh files/usr/libexec/platform/*.sh
       - name: Run unit tests
         run: python3 -m unittest discover -s tests -v

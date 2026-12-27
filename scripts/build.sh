@@ -4,7 +4,30 @@ set -euo pipefail
 . config/versions.env
 LAN_IP=${LAN_IP:-192.168.1.250}
 LAN_GW=${LAN_GW:-192.168.1.1}
-mkdir -p work
+ROOTFS_PARTSIZE=${ROOTFS_PARTSIZE:-192}
+target=image
+if (( $# )); then
+    [[ $# == 1 && $1 == --check-packages ]] || { echo "Usage: $0 [--check-packages]" >&2; exit 2; }
+    target=manifest
+fi
+if [[ $target == image && -e out ]]; then
+    echo 'Move the previous out/ before building.' >&2
+    exit 1
+fi
+if [[ ! "${IB_TAG:-}" =~ ^ib-[0-9]+\.[0-9]+$ || ! "${IB_SHA256:-}" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "Set IB_TAG and IB_SHA256 in config/versions.env from the same Panther X2 ImageBuilder release." >&2
+    exit 1
+fi
+if [[ ! "${OPENCLASH_TAG:-}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ||
+      ! "${OPENCLASH_SHA256:-}" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "Set OPENCLASH_TAG and OPENCLASH_SHA256 in config/versions.env." >&2
+    exit 1
+fi
+if [[ $target == image ]] && [[ ! "${MIHOMO_VER:-}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ||
+      ! "${MIHOMO_SHA256:-}" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "Set MIHOMO_VER and MIHOMO_SHA256 in config/versions.env." >&2
+    exit 1
+fi
 
 sha256_check() {
     if command -v sha256sum >/dev/null 2>&1; then
@@ -14,147 +37,135 @@ sha256_check() {
     fi
 }
 
-download() {
-    if [[ ! -f $2 ]]; then
-        curl -fsSL --retry 3 "$1" -o "$2.part"
-        mv "$2.part" "$2"
-    fi
-}
-
 fetch() {
-    download "$1" "$2"
+    curl -fsSL --retry 3 "$1" -o "$2"
     echo "$3  $2" | sha256_check
 }
 
-mode=${1:-all}
-case "$mode" in
-    fetch|all|rootfs|pack|--check-packages) ;;
-    *) echo 'Usage: build.sh [fetch|all|rootfs|pack|--check-packages]' >&2; exit 2 ;;
-esac
-
-if [[ ! ${OPENCLASH_TAG:-} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ||
-      ! ${OPENCLASH_SHA256:-} =~ ^[0-9a-f]{64}$ ]]; then
-    echo 'Set OPENCLASH_TAG and OPENCLASH_SHA256 in config/versions.env.' >&2
-    exit 1
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+ib="$tmp/imagebuilder"
+mkdir "$ib"
+if [[ $target == image ]]; then
+    python3 scripts/configure.py "$tmp" "$LAN_IP" "$LAN_GW"
 fi
 
-rootfs_checksums() {
-    sha256sum work/rootfs.tar.gz out/{versions.env,packages.txt,network.txt,manifest.txt,repositories,build-info.json}
-}
-
-ensure_module_reader() {
-    local stamp="work/module-reader/.requirements.sha256"
-    local wanted
-    wanted=$(sha256sum config/requirements.txt)
-    if [[ ! -x work/module-reader/bin/python || ! -f $stamp || $(<"$stamp") != "$wanted" ]]; then
-        rm -rf work/module-reader
-        python3 -m venv work/module-reader
-        work/module-reader/bin/pip install --disable-pip-version-check --require-hashes -r config/requirements.txt
-        printf '%s\n' "$wanted" > "$stamp"
-    fi
-}
-
-pack() {
-    test -s out/manifest.txt || { echo "Missing or empty out/manifest.txt" >&2; exit 1; }
-    test -s out/build-info.json || { echo "Missing or empty out/build-info.json" >&2; exit 1; }
-    cmp config/versions.env out/versions.env
-    cmp config/packages.txt out/packages.txt
-    rootfs_checksums | diff -u work/rootfs.sha256 -
-    download "$DONOR_URL" work/donor.img.gz
-    ensure_module_reader
-    fakeroot bash scripts/pack.sh work/rootfs.tar.gz "$(cat /proc/sys/kernel/random/uuid)"
-}
-
-if [[ $mode == pack ]]; then
-    pack
-    exit 0
-fi
-
-version=${IMMORTAL_TAG#v}
-archive="immortalwrt-imagebuilder-$version-armsr-armv8.Linux-x86_64.tar.zst"
-openclash_apk="luci-app-openclash-${OPENCLASH_TAG#v}.apk"
-fetch "https://downloads.immortalwrt.org/releases/$version/targets/armsr/armv8/$archive" work/ib.tar.zst "$IMAGEBUILDER_SHA256"
-fetch "https://github.com/vernesong/OpenClash/releases/download/$OPENCLASH_TAG/$openclash_apk" "work/$openclash_apk" "$OPENCLASH_SHA256"
-
-if [[ $mode != --check-packages ]]; then
-    fetch "https://github.com/MetaCubeX/mihomo/releases/download/$MIHOMO_VER/mihomo-linux-arm64-$MIHOMO_VER.gz" work/mihomo.gz "$MIHOMO_SHA256"
-fi
-if [[ $mode == fetch ]]; then
-    fetch "$DONOR_URL" work/donor.img.gz "$DONOR_SHA256"
-    exit 0
-fi
-
-[[ $(uname -sm) == "Linux x86_64" && $EUID != 0 ]] || { echo 'Run on Linux x86_64 as a non-root user.' >&2; exit 1; }
-if [[ $mode != --check-packages && -e out ]]; then
-    echo 'Move the existing out/ before rebuilding.' >&2
-    exit 1
-fi
-
-ib=$(mktemp -d "$PWD/work/imagebuilder.XXXXXXXX")
-trap 'rm -rf -- "$ib"' EXIT
-zstd -dc work/ib.tar.zst | tar -xf - --strip-components=1 -C "$ib"
-for key in USE_APK SIGNATURE_CHECK TARGET_ROOTFS_TARGZ; do
-    grep -Fxq "CONFIG_$key=y" "$ib/.config" || { echo "Incompatible ImageBuilder: $key" >&2; exit 1; }
+release="https://github.com/haoqianwei/panther-x2-imagebuilder/releases/download/$IB_TAG"
+fetch "$release/imagebuilder.tar.zst" "$tmp/imagebuilder.tar.zst" "$IB_SHA256"
+zstd -dc "$tmp/imagebuilder.tar.zst" | tar -xf - --strip-components=1 -C "$ib"
+for key in USE_APK SIGNATURE_CHECK TARGET_rockchip_armv8_DEVICE_panther_x2 TARGET_ROOTFS_EXT4FS; do
+    grep -Fx "CONFIG_$key=y" "$ib/.config" || { echo "Incompatible ImageBuilder: $key" >&2; exit 1; }
 done
+
 grep -q '/luci/packages.adb$' "$ib/repositories" || { echo 'Missing APK repositories' >&2; exit 1; }
+if grep -E '^[^#].*/(targets/|video/packages[.]adb)' "$ib/repositories"; then
+    echo 'Unexpected remote target or video repository' >&2
+    exit 1
+fi
 
-# Sign a copy of the checksum-verified APK with this build's temporary key so
-# work/<apk> stays unmodified and LuCI feed cannot shadow the pinned version.
-cp "work/$openclash_apk" "$ib/$openclash_apk"
+# Parse only the expected fields. Never source downloaded shell code.
+IMMORTAL_TAG=$(sed -n 's/^IMMORTAL_TAG=//p' "$ib/versions.env")
+IMMORTAL_COMMIT=$(sed -n 's/^IMMORTAL_COMMIT=//p' "$ib/versions.env")
+KERNEL_VERSION=$(sed -n 's/^KERNEL_VERSION=//p' "$ib/versions.env")
+if [[ ! $IMMORTAL_TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ||
+      ! $IMMORTAL_COMMIT =~ ^[0-9a-f]{40}$ ||
+      ! $KERNEL_VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo 'Invalid ImageBuilder version metadata' >&2
+    exit 1
+fi
+
+apk="luci-app-openclash-${OPENCLASH_TAG#v}.apk"
+fetch "https://github.com/vernesong/OpenClash/releases/download/$OPENCLASH_TAG/$apk" \
+    "$tmp/$apk" "$OPENCLASH_SHA256"
+# Sign only the checksum-verified APK with this build's temporary key.
+# An explicit path pins the file even if LuCI offers the same name and version.
 make -C "$ib" _check_keys
-"$ib/staging_dir/host/bin/apk" adbsign --allow-untrusted --sign "$ib/keys/local-private-key.pem" "$ib/$openclash_apk"
+"$ib/staging_dir/host/bin/apk" adbsign --allow-untrusted --sign "$ib/keys/local-private-key.pem" "$tmp/$apk"
+packages=$(awk -v file="$tmp/$apk" 'NF && $1 !~ /^#/ {print ($1 == "luci-app-openclash" ? file : $1)}' \
+    config/panther-x2.config | paste -sd ' ' -)
 
-packages=$(awk -v file="$ib/$openclash_apk" 'NF && $1 !~ /^#/ {print ($1 == "luci-app-openclash" ? file : $1)}' \
-    config/packages.txt | paste -sd ' ' -)
+args=(PROFILE=panther_x2 PACKAGES="$packages")
+if [[ $target == image ]]; then
+    args+=(FILES="$tmp/files" ROOTFS_PARTSIZE="$ROOTFS_PARTSIZE")
+    tag=$IMMORTAL_TAG-${REVISION:-local}
+    if [[ -n ${GITHUB_OUTPUT:-} ]]; then echo "tag=$tag" >> "$GITHUB_OUTPUT"; fi
 
-target=image
-args=(PROFILE=generic PACKAGES="$packages")
-if [[ $mode == --check-packages ]]; then
-    target=manifest
-else
-    # Only the tar rootfs is consumed by the RK3566 packer.
-    grep -Ev '^CONFIG_(TARGET_ROOTFS_(EXT4FS|SQUASHFS|CPIOGZ|INITRAMFS)|QCOW2_IMAGES|VMDK_IMAGES)=y$' "$ib/.config" > "$ib/.config.tmp"
-    mv "$ib/.config.tmp" "$ib/.config"
-    python3 scripts/configure.py "$ib" "$LAN_IP" "$LAN_GW"
-    core="$ib/files/etc/openclash/core"
+    fetch "https://github.com/MetaCubeX/mihomo/releases/download/$MIHOMO_VER/mihomo-linux-arm64-$MIHOMO_VER.gz" \
+        "$tmp/meta.gz" "$MIHOMO_SHA256"
+    core="$tmp/files/etc/openclash/core"
     mkdir -p "$core"
-    gzip -dc work/mihomo.gz > "$core/clash_meta"
+    gzip -dc "$tmp/meta.gz" > "$core/clash_meta"
     chmod 755 "$core/clash_meta"
-    python3 -c 'import sys; from scripts.verify import check_aarch64_elf; check_aarch64_elf(sys.argv[1])' "$core/clash_meta"
-    args+=(FILES="$ib/files")
+    python3 scripts/verify.py --check-elf "$core/clash_meta"
 fi
 
-make -C "$ib" "$target" "${args[@]}" 2>&1 | tee "$ib/build.log"
-if grep -E '(^|[[:space:]])ERROR:' "$ib/build.log"; then exit 1; fi
+make -C "$ib" "$target" "${args[@]}" 2>&1 | tee "$tmp/build.log"
+if grep -E '(^|[[:space:]])ERROR:' "$tmp/build.log"; then exit 1; fi
+test -s "$ib/packages/packages.adb"
 
-if [[ $mode == --check-packages ]]; then
-    grep -E '^[^ ]+ - [^ ]+$' "$ib/build.log" > "$ib/manifest.txt"
-    python3 scripts/verify.py --manifest-only --openclash-tag "$OPENCLASH_TAG" "$ib/manifest.txt"
-    exit 0
+bin="$ib/bin/targets/rockchip/armv8"
+manifest="$tmp/manifest.txt"
+if [[ $target == manifest ]]; then
+    grep -E '^[^ ]+ - [^ ]+$' "$tmp/build.log" > "$manifest"
+else
+    shopt -s nullglob
+    manifests=("$bin"/*.manifest)
+    [[ ${#manifests[@]} == 1 ]] || { ls -l "$bin"; exit 1; }
+    cp "${manifests[0]}" "$manifest"
 fi
 
-bin="$ib/bin/targets/armsr/armv8"
-shopt -s nullglob
-roots=("$bin"/*-generic-targz-rootfs.tar.gz)
-if (( ${#roots[@]} == 0 )); then roots=("$bin"/*-armv8-rootfs.tar.gz); fi
-manifests=("$bin"/*.manifest)
-[[ ${#roots[@]} == 1 && ${#manifests[@]} == 1 ]] || { ls -l "$bin"; exit 1; }
-python3 scripts/verify.py --openclash-tag "$OPENCLASH_TAG" "${manifests[0]}" "${roots[0]}" "$ib/files"
+python3 scripts/verify.py --manifest "$manifest" --packages config/panther-x2.config \
+    --openclash-tag "$OPENCLASH_TAG" --kernel-version "$KERNEL_VERSION"
+kernel=$(awk '$1=="kernel"{print $NF}' "$manifest")
+if [[ ! -s "$ib/packages/kernel-$kernel.apk" ]]; then
+    echo "Missing ImageBuilder kernel package for ABI $kernel" >&2
+    exit 1
+fi
+openclash=$(awk '$1=="luci-app-openclash"{print $NF}' "$manifest")
+if [[ $target == manifest ]]; then exit 0; fi
 
-tag="$IMMORTAL_TAG-${REVISION:-local}"
-openclash=$(awk '$1=="luci-app-openclash"{print $NF}' "${manifests[0]}")
-project=$(git rev-parse HEAD 2>/dev/null || echo unknown)
+install=("$bin"/*-panther_x2-ext4-emmc.img)
+upgrade=("$bin"/*-panther_x2-ext4-sysupgrade.tar)
+if [[ ${#install[@]} != 1 || ${#upgrade[@]} != 1 ]]; then
+    echo 'Expected one Panther X2 emmc.img and one sysupgrade.tar' >&2
+    ls -l "$bin" >&2
+    exit 1
+fi
 
-cp "${roots[0]}" work/rootfs.tar.gz
+python3 scripts/verify.py --emmc "${install[0]}" --sysupgrade "${upgrade[0]}" \
+    --overlay "$tmp/files" --loader-dir "$ib/target/linux/rockchip/image/ophub" --rootfs-mib "$ROOTFS_PARTSIZE"
+# Read metadata without -t, which would strip it from the upgrade package.
+"$ib/staging_dir/host/bin/fwtool" -q -i "$tmp/metadata.json" "${upgrade[0]}"
+jq -e '.supported_devices == ["panther,x2"]' "$tmp/metadata.json" >/dev/null || {
+    echo 'Invalid Panther X2 sysupgrade metadata' >&2
+    exit 1
+}
+
 mkdir out
-cp "${manifests[0]}" out/manifest.txt
-cp config/versions.env config/packages.txt "$ib/repositories" LICENSE NOTICE out/
-printf 'LAN_IP=%s\nLAN_GW=%s\n' "$LAN_IP" "$LAN_GW" > out/network.txt
-jq -n --arg project "$project" --arg immortal "$IMMORTAL_TAG" --arg tag "$tag" \
-    --arg kernel "$KERNEL" --arg openclash "$openclash" --arg mihomo "$MIHOMO_VER" \
-    --arg ip "$LAN_IP" --arg gw "$LAN_GW" --arg built "$(date -u +%FT%TZ)" \
-    '{project:$project, immortal_tag:$immortal, tag:$tag, kernel:$kernel,
-      openclash:$openclash, mihomo:$mihomo, lan_ip:$ip, gateway:$gw, built_at:$built}' \
-    > out/build-info.json
-rootfs_checksums > work/rootfs.sha256
-if [[ $mode == all ]]; then pack; fi
+emmc="panther-x2-$tag-ext4-emmc.img"
+sysupgrade="panther-x2-$tag-ext4-sysupgrade.tar"
+cp "${install[0]}" "out/$emmc"
+cp "${upgrade[0]}" "out/$sysupgrade"
+cp "$manifest" out/manifest.txt
+cp "$ib/.config" out/config.txt
+cp "$ib/repositories" out/repositories
+cp config/panther-x2.config out/packages.txt
+cat config/versions.env "$ib/versions.env" > out/versions.env
+cp LICENSE NOTICE out/
+jq -n --arg project "$(git rev-parse HEAD 2>/dev/null || echo unknown)" \
+    --arg upstream "$IMMORTAL_COMMIT" --arg immortal "$IMMORTAL_TAG" \
+    --arg kernel "$KERNEL_VERSION" --arg tag "$tag" \
+    --arg builder "$IB_TAG" --arg openclash "$openclash" --arg mihomo "$MIHOMO_VER" \
+    --argjson rootfs_mib "$ROOTFS_PARTSIZE" --arg ip "$LAN_IP" --arg gw "$LAN_GW" --arg built "$(date -u +%FT%TZ)" \
+    '{project:$project, upstream:$upstream, immortal_tag:$immortal, kernel:$kernel,
+      tag:$tag, imagebuilder:$builder, openclash:$openclash, mihomo:$mihomo,
+      rootfs_mib:$rootfs_mib, lan_ip:$ip, gateway:$gw, built_at:$built}' > out/build-info.json
+(
+    cd out
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$emmc" "$sysupgrade" > sha256sums.txt
+    else
+        shasum -a 256 "$emmc" "$sysupgrade" > sha256sums.txt
+    fi
+    sha256_check < sha256sums.txt
+)
