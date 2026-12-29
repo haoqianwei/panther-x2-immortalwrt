@@ -1,8 +1,5 @@
 Panther X2 定制固件构建脚本采用 GPL-2.0-only，见 LICENSE。
 
-网络初始化、OpenClash 预设、调优、运维工具及构建流程参考并改编自：
-https://github.com/OneCloudWrt/immortalwrt
-
 上游独立组件保留各自许可。构建版本和校验值见 config/versions.env 及产物中的 versions.env：
 - https://github.com/haoqianwei/panther-x2-imagebuilder
 - https://github.com/ophub/u-boot/tree/main/u-boot/rockchip/panther-x2（仅首装镜像）
