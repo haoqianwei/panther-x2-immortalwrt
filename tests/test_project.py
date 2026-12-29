@@ -769,7 +769,7 @@ resize2fs() {{
         self.assertEqual(expanded.returncode, 0, expanded.stderr)
         self.assertEqual((self.tmp / "expand.log").read_text(), "resize2fs\n")
 
-        wrong_board = self.run_expand(board="thunder,onecloud")
+        wrong_board = self.run_expand(board="unsupported,board")
         self.assertNotEqual(wrong_board.returncode, 0)
         self.assertIn("Unsupported board", wrong_board.stderr)
 
