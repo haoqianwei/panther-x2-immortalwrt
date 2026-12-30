@@ -1,6 +1,6 @@
 # 黑豹 Panther X2 (RK3566) · ImmortalWrt + OpenClash
 
-基于 **ImmortalWrt 25.12.2**，内置中文 LuCI、OpenClash 和 ARM64 版 mihomo，预设 **Redir-Host + 规则模式**。
+基于 **ImmortalWrt 25.12.3**，内置中文 LuCI、OpenClash 和 ARM64 版 mihomo，预设 **Redir-Host + 规则模式**。
 
 [下载固件](https://github.com/haoqianwei/panther-x2-immortalwrt/releases) · [刷机指南](docs/flashing.md) · [硬件记录](docs/compatibility.md) · [自定义构建](docs/building.md)
 

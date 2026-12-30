@@ -71,4 +71,4 @@ ImmortalWrt 和 Linux 版本由所选 ImageBuilder 决定。安装 kmod 前请�
 
 手动构建会将完整的 `out/` 上传为 `firmware` Artifact。仅 `main` 分支构建通过校验后自动发布 Release，重新校验并上传 `panther-x2-<tag>-ext4-emmc.img`、`panther-x2-<tag>-ext4-sysupgrade.tar` 和 `sha256sums.txt`。
 
-标签包含工作流运行编号和重试次数，例如 `v25.12.2-r42.1`。本地构建默认使用 `v25.12.2-local`。
+标签包含工作流运行编号和重试次数，例如 `v25.12.3-r42.1`。本地构建默认使用 `v25.12.3-local`。
