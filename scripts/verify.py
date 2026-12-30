@@ -15,6 +15,8 @@ MIB = 1024 * 1024
 BOOT_START = 16 * MIB // SECTOR
 BOOT_BYTES = 64 * MIB
 ROOT_START = BOOT_START + BOOT_BYTES // SECTOR
+EXT4_COMPAT_RESIZE_INODE = 0x10
+EXT4_INCOMPAT_64BIT = 0x80
 
 
 def parse_manifest(manifest):
@@ -109,6 +111,67 @@ def check_filesystem(stream, offset, magic):
         raise ValueError("Expected FAT32 boot and ext4 root filesystems")
 
 
+def check_ext4_resize_inode(stream, offset):
+    stream.seek(offset + 1024)
+    sb = stream.read(1024)
+    if len(sb) != 1024 or struct.unpack_from("<H", sb, 56)[0] != 0xEF53:
+        raise ValueError("Expected FAT32 boot and ext4 root filesystems")
+    feat_compat, feat_incompat = struct.unpack_from("<II", sb, 92)
+    reserved_gdt = struct.unpack_from("<H", sb, 206)[0]
+    if not (feat_compat & EXT4_COMPAT_RESIZE_INODE):
+        if reserved_gdt:
+            raise ValueError("Unexpected reserved GDT blocks without resize_inode")
+        return
+
+    blocks_lo = struct.unpack_from("<I", sb, 4)[0]
+    first_data_block, log_block_size = struct.unpack_from("<II", sb, 20)
+    blocks_per_group = struct.unpack_from("<I", sb, 32)[0]
+    rev_level = struct.unpack_from("<I", sb, 76)[0]
+    inode_size = struct.unpack_from("<H", sb, 88)[0] if rev_level else 128
+    desc_size = struct.unpack_from("<H", sb, 254)[0]
+    if feat_incompat & EXT4_INCOMPAT_64BIT and desc_size >= 64:
+        blocks = blocks_lo | (struct.unpack_from("<I", sb, 336)[0] << 32)
+    else:
+        blocks = blocks_lo
+        desc_size = 32
+    if log_block_size > 6:
+        raise ValueError("Invalid ext4 block size")
+    block_size = 1024 << log_block_size
+    addr_per_block = block_size // 4
+    if not (blocks > first_data_block and blocks_per_group and inode_size >= 128
+            and 0 < reserved_gdt <= addr_per_block):
+        raise ValueError("Invalid ext4 resize_inode superblock geometry")
+
+    groups = (blocks - first_data_block + blocks_per_group - 1) // blocks_per_group
+    old_gdb = (groups * desc_size + block_size - 1) // block_size
+    first_reserved = first_data_block + 1 + old_gdb
+    stream.seek(offset + (first_data_block + 1) * block_size)
+    gd0 = stream.read(desc_size)
+    if len(gd0) != desc_size:
+        raise ValueError("Truncated ext4 group descriptor table")
+    inode_table = struct.unpack_from("<I", gd0, 8)[0]
+    if feat_incompat & EXT4_INCOMPAT_64BIT and desc_size >= 64:
+        inode_table |= struct.unpack_from("<I", gd0, 40)[0] << 32
+
+    stream.seek(offset + inode_table * block_size + 6 * inode_size)
+    ino7 = stream.read(inode_size)
+    if len(ino7) != inode_size:
+        raise ValueError("Truncated ext4 resize_inode")
+    dind_block = struct.unpack_from("<I", ino7, 40 + 13 * 4)[0]
+    if not dind_block:
+        raise ValueError("Missing ext4 resize_inode dind block")
+
+    stream.seek(offset + dind_block * block_size)
+    dind_raw = stream.read(block_size)
+    if len(dind_raw) != block_size:
+        raise ValueError("Truncated ext4 resize_inode dind block")
+    dind = struct.unpack(f"<{addr_per_block}I", dind_raw)
+    expected = {(old_gdb + i) % addr_per_block: first_reserved + i for i in range(reserved_gdt)}
+    actual = {idx: blk for idx, blk in enumerate(dind) if blk}
+    if actual != expected:
+        raise ValueError("Corrupt ext4 resize_inode reserved GDT mapping")
+
+
 def check_emmc(image, loader_dir, root_bytes):
     last = ROOT_START + root_bytes // SECTOR + 32
     if image.stat().st_size != (last + 1) * SECTOR:
@@ -132,7 +195,7 @@ def check_emmc(image, loader_dir, root_bytes):
             if not data or disk.read(len(data)) != data:
                 raise ValueError(f"Incorrect {name} at sector {sector}")
         check_filesystem(disk, BOOT_START * SECTOR + 82, b"FAT32")
-        check_filesystem(disk, ROOT_START * SECTOR + 1080, b"\x53\xef")
+        check_ext4_resize_inode(disk, ROOT_START * SECTOR)
         return ROOT_START * SECTOR
 
 
@@ -149,7 +212,7 @@ def check_sysupgrade(upgrade, root_bytes):
         if archive.extractfile(prefix + "CONTROL").read() != control:
             raise ValueError("Invalid sysupgrade CONTROL")
         check_filesystem(archive.extractfile(prefix + "kernel"), 82, b"FAT32")
-        check_filesystem(archive.extractfile(prefix + "root"), 1080, b"\x53\xef")
+        check_ext4_resize_inode(archive.extractfile(prefix + "root"), 0)
         return archive.getmember(prefix + "root").offset_data
 
 

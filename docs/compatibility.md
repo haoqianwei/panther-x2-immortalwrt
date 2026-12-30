@@ -13,11 +13,13 @@
 
 ## 实机验证进展
 
-- **2026-12-27**：TF 卡外置启动验证通过（保留原有 eMMC 系统）。
+- **2026-12-27**：
+  - TF 卡外置启动验证通过（保留原有 eMMC 系统）。
+  - 基于 `ib-5.1`（`panther-x2-v25.12.2-r8.1-ext4-emmc.img`，Linux `6.12.103 aarch64`）写入板载 eMMC 后独立启动通过（`panther,x2`，`root=/dev/mmcblk0p2`）；`eth0` 千兆全双工协商通过（`1000Mb/s Full`），`IRQ 28` 已绑定至 CPU3。
+  - 在 `ib-5.1` 实测 `expand-rootfs` 时，GPT 迁移与分区扩展至 29 GiB 正常，但在线 `resize2fs` 越过 384 MiB 时触发内核报错 `reserve_backup_gdb: reserved block 16 not at offset 15`（`make_ext4fs` 生成的 `resize_inode` `dind` 映射错位）。通过 TF 卡离线执行 `e2fsck -f` + `resize2fs` 后完成全盘扩容（`28.7G`）且复检零错误。
 - **待实机验证**：
-  - 基于 `ib-5.1`（Linux `6.12.103` 和 ophub Panther X2 引导文件）的 TF 卡完整启动、冷重启、`eth0` 千兆协商与固定 MAC 地址。
-  - `expand-rootfs` 在线扩容，以及 LuCI 上传 `sysupgrade.tar` 后的配置恢复、引导程序和已扩容分区大小保留。
+  - 修复 `resize_inode` 后的新 ImageBuilder 版本上的在线 `expand-rootfs` 扩容。
+  - 冷重启、固定 MAC 地址，以及 LuCI 上传 `sysupgrade.tar` 后的配置恢复、引导程序和已扩容分区大小保留。
   - OpenClash 启动前后的 IPv6 防火墙规则和管理端口可达性。
   - OpenClash Redir-Host、国内直连、IPv6 代理、吞吐表现及 `ethtool -k eth0` 中 `rx-gro-list` 对实测吞吐的影响。
-  - 写入板载 eMMC 后的独立启动。
 - **范围限制**：当前版本仅面向单网口有线旁路由，不包含板载 Wi-Fi/蓝牙驱动与固件包。

@@ -62,7 +62,7 @@ ImmortalWrt 和 Linux 版本由所选 ImageBuilder 决定。安装 kmod 前请�
 
 - `*-ext4-emmc.img` 用于首装。校验主备 GPT、16 MiB 引导区后的 64 MiB FAT32 启动分区和默认 192 MiB ext4 根分区，并比对扇区 64 和 16384 处的 `idbloader.img` 与 `u-boot.itb`。
 - `*-ext4-sysupgrade.tar` 用于升级。校验 `sysupgrade-panther_x2/` 下的 `CONTROL`、`kernel`（FAT32 启动分区）和 `root`（ext4 根分区）及其大小，用 `fwtool` 只读检查 `panther,x2` 设备元数据。
-- 两份产物均用 `debugfs` 只读检查最终 ext4，逐一比对构建时注入的文件内容及所需执行权限，并确认 OpenClash 配置存在。
+- 两份产物均检查 ext4 的 `resize_inode` / 保留 GDT 块映射（避免在线 `expand-rootfs` 触发内核 `reserve_backup_gdb` 报错），并用 `debugfs` 只读检查最终 ext4，逐一比对构建时注入的文件内容及所需执行权限，并确认 OpenClash 配置存在。
 - `out/` 还含两份文件的 `sha256sums.txt`、实际安装清单、工具包配置、软件源、选包清单和版本信息。
 
 ## GitHub Actions

@@ -17,6 +17,7 @@ from scripts.verify import (
     MIB,
     check_aarch64_elf,
     check_emmc,
+    check_ext4_resize_inode,
     check_packages,
     check_rootfs,
     check_sysupgrade,
@@ -185,6 +186,69 @@ class ProjectTests(unittest.TestCase):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 make_upgrade(upgrade, **kwargs)
                 check_sysupgrade(upgrade, ROOT_MIB * MIB)
+
+    def test_ext4_resize_inode(self):
+        def make_ext4(*, block_size=4096, blocks=49152, blocks_per_group=32768,
+                      compat=0x10, incompat=0, desc_size=32, inode_size=256,
+                      reserved_gdt=15, dind_entries=None, dind_block=40):
+            first_data = 1 if block_size == 1024 else 0
+            log_bs = {1024: 0, 2048: 1, 4096: 2}[block_size]
+            inode_table = 20
+            buf = bytearray((max(dind_block, inode_table + 1) + 2) * block_size)
+            struct.pack_into("<I", buf, 1024 + 4, blocks)
+            struct.pack_into("<II", buf, 1024 + 20, first_data, log_bs)
+            struct.pack_into("<I", buf, 1024 + 32, blocks_per_group)
+            struct.pack_into("<H", buf, 1024 + 56, 0xEF53)
+            struct.pack_into("<I", buf, 1024 + 76, 1)
+            struct.pack_into("<H", buf, 1024 + 88, inode_size)
+            struct.pack_into("<II", buf, 1024 + 92, compat, incompat)
+            struct.pack_into("<H", buf, 1024 + 206, reserved_gdt)
+            struct.pack_into("<H", buf, 1024 + 254, desc_size)
+            gdt_off = (first_data + 1) * block_size
+            struct.pack_into("<I", buf, gdt_off + 8, inode_table)
+            ino7_off = inode_table * block_size + 6 * inode_size
+            struct.pack_into("<I", buf, ino7_off + 40 + 13 * 4, dind_block)
+            if dind_block and dind_entries:
+                for idx, blk in dind_entries.items():
+                    struct.pack_into("<I", buf, dind_block * block_size + idx * 4, blk)
+            path = self.tmp / "fs.ext4"
+            path.write_bytes(buf)
+            return path
+
+        # Valid 4K resize_inode (dind[1..15] -> blocks 2..16).
+        good_4k = make_ext4(dind_entries={i: i + 1 for i in range(1, 16)})
+        with good_4k.open("rb") as f:
+            check_ext4_resize_inode(f, 0)
+
+        # Valid 1K 64-bit resize_inode (first_data_block=1, dind[1..127] -> blocks 3..129).
+        good_1k = make_ext4(
+            block_size=1024, blocks=16384, blocks_per_group=8192,
+            incompat=0x80, desc_size=64, inode_size=128, reserved_gdt=127,
+            dind_entries={i: i + 2 for i in range(1, 128)}, dind_block=200,
+        )
+        with good_1k.open("rb") as f:
+            check_ext4_resize_inode(f, 0)
+
+        # Disabled resize_inode with zero reserved_gdt_blocks (meta_bg online resize).
+        no_rsv = make_ext4(compat=0, reserved_gdt=0, dind_block=0)
+        with no_rsv.open("rb") as f:
+            check_ext4_resize_inode(f, 0)
+
+        # Corrupt make_ext4fs dind: dind[0]=2, dind[1]=2..dind[14]=15, dind[15]=0.
+        corrupt = {0: 2, **{i: i + 1 for i in range(1, 15)}}
+        bad_dind = make_ext4(dind_entries=corrupt)
+        with bad_dind.open("rb") as f, self.assertRaisesRegex(ValueError, "Corrupt ext4 resize_inode"):
+            check_ext4_resize_inode(f, 0)
+
+        # Nonzero reserved_gdt_blocks without resize_inode feature.
+        bad_rsv = make_ext4(compat=0, reserved_gdt=15, dind_block=0)
+        with bad_rsv.open("rb") as f, self.assertRaisesRegex(ValueError, "without resize_inode"):
+            check_ext4_resize_inode(f, 0)
+
+        # Missing dind block when resize_inode is enabled.
+        bad_missing = make_ext4(dind_block=0)
+        with bad_missing.open("rb") as f, self.assertRaisesRegex(ValueError, "Missing ext4 resize_inode"):
+            check_ext4_resize_inode(f, 0)
 
     def make_rootfs(self):
         tree = self.tmp / "source"
