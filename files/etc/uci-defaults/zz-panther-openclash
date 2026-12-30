@@ -11,7 +11,6 @@ uci set openclash.config.en_mode=redir-host || exit 1
 uci set openclash.config.operation_mode=redir-host || exit 1
 uci set openclash.config.enable_redirect_dns=2 || exit 1
 uci set openclash.config.ipv6_enable=1 || exit 1
-uci set openclash.config.router_self_proxy=0 || exit 1
 uci set openclash.config.intranet_allowed=0 || exit 1
 uci set openclash.config.disable_quic_go_gso=1 || exit 1
 uci set openclash.config.skip_proxy_address=1 || exit 1

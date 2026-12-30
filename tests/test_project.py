@@ -653,7 +653,6 @@ uci() { exit 99; }
             "set openclash.config.operation_mode=redir-host",
             "set openclash.config.enable_redirect_dns=2",
             "set openclash.config.ipv6_enable=1",
-            "set openclash.config.router_self_proxy=0",
             "set openclash.config.intranet_allowed=0",
             "set openclash.config.geodata_loader=0",
             "set openclash.config.enable_meta_sniffer=1",

@@ -48,7 +48,7 @@ ImmortalWrt 和 Linux 版本由所选 ImageBuilder 决定。安装 kmod 前请�
 - 单网口 `eth0` 默认关闭 DHCPv4 和 DHCPv6 服务、RA、流卸载和 `odhcpd` 服务，清理未使用的 ULA 前缀，上游 DNS 为 `223.5.5.5`、`119.29.29.29`。
 - `lan6` 通过 `@lan` 获取 IPv6 地址和默认路由，不请求下游前缀，不采用上游 DNS。对于 LAN 侧 IPv6 入站流量，基础防火墙预设仅放行必要的 DHCPv6、ICMPv6 和已建立连接的返回流量。OpenClash 启动后会调整规则，管理请使用 IPv4。
 - 单网口旁路由默认关闭 IPv4 ICMP Redirect 和 FullCone，启用 LAN 地址伪装、BBR、`fq_codel` 和 TCP MTU 探测（`tcp_mtu_probing=1`），已建立 TCP 连接跟踪超时设为 3600 秒，Socket 缓冲上限为 7.5 MB，RFS 全局表与单队列流表统一为 4096，保留内核默认 TCP 窗口与慢启动策略。
-- `files/etc/uci-defaults/zz-panther-openclash` 默认使用 Redir-Host，关闭路由本机代理（`router_self_proxy=0`）和无 WAN 口内网告警（`intranet_allowed=0`），不覆写 `geodata_loader`（`0`），启用 IPv6 代理、防火墙直转 DNS（`enable_redirect_dns=2`）、绕过服务器地址（`skip_proxy_address=1`）、域名嗅探和错峰的 Geo/CHNRoute 自动更新（周一 2–5 点）。
+- `files/etc/uci-defaults/zz-panther-openclash` 默认使用 Redir-Host，路由本机代理沿用 OpenClash 默认值（开启），关闭无 WAN 口内网告警（`intranet_allowed=0`），不覆写 `geodata_loader`（`0`），启用 IPv6 代理、防火墙直转 DNS（`enable_redirect_dns=2`）、绕过服务器地址（`skip_proxy_address=1`）、域名嗅探和错峰的 Geo/CHNRoute 自动更新（周一 2–5 点）。
 - `files/etc/openclash/custom/openclash_custom_overwrite.sh` 移除 OpenClash 自动注入的 Mihomo 内置 `ntp` 配置，统一由系统 `sysntpd` 对时。
 
 ### 调频与收包
